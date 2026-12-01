@@ -157,11 +157,13 @@ import {
   createSession,
   generateOpaqueToken,
   hashToken,
-  isSessionActive,
   issueAuthToken,
+  parseExpiresIn,
   resetPasswordWithToken,
+  revokeAllSessions,
   revokeSession,
   sendVerificationEmail,
+  validateSession,
   verifyEmailWithToken,
 } from '../../src/services/AuthTokenService.js'
 
@@ -257,22 +259,34 @@ describe('AuthTokenService — tokens de un solo uso', () => {
 })
 
 describe('AuthTokenService — sesiones revocables', () => {
-  it('guarda solo el hash del identificador de sesión', async () => {
-    const sessionId = await createSession('u1')
+  it('guarda solo el hash del identificador y devuelve su vigencia', async () => {
+    const { sessionId, expiresAt, expiresInSeconds } = await createSession('u1')
 
     expect(h.sessions).toHaveLength(1)
     expect(h.sessions[0]!.token).toBe(hashToken(sessionId))
     expect(h.sessions[0]!.token).not.toBe(sessionId)
-    await expect(isSessionActive(sessionId)).resolves.toBe(true)
+    expect(h.sessions[0]!.expiresAt).toEqual(expiresAt)
+    expect(expiresInSeconds).toBe(7 * 24 * 60 * 60)
+    await expect(validateSession(sessionId, 'u1')).resolves.toBe(true)
+  })
+
+  it('rechaza el identificador de sesión de otro usuario', async () => {
+    const { sessionId } = await createSession('u1')
+
+    await expect(validateSession(sessionId, 'u2')).resolves.toBe(false)
+  })
+
+  it('rechaza un identificador desconocido', async () => {
+    await expect(validateSession(generateOpaqueToken(), 'u1')).resolves.toBe(false)
   })
 
   it('revoca la sesión usando el identificador en claro', async () => {
-    const sessionId = await createSession('u1')
+    const { sessionId } = await createSession('u1')
 
     await revokeSession(sessionId)
 
     expect(h.sessions).toHaveLength(0)
-    await expect(isSessionActive(sessionId)).resolves.toBe(false)
+    await expect(validateSession(sessionId, 'u1')).resolves.toBe(false)
   })
 
   it('considera inactiva una sesión expirada', async () => {
@@ -285,7 +299,33 @@ describe('AuthTokenService — sesiones revocables', () => {
       createdAt: new Date(),
     })
 
-    await expect(isSessionActive(sessionId)).resolves.toBe(false)
+    await expect(validateSession(sessionId, 'u1')).resolves.toBe(false)
+  })
+
+  it('revoca todas las sesiones de un usuario sin tocar las de otros', async () => {
+    await createSession('u1')
+    await createSession('u1')
+    const other = await createSession('u2')
+
+    await expect(revokeAllSessions('u1')).resolves.toBe(2)
+
+    expect(h.sessions.filter((row) => row.userId === 'u1')).toHaveLength(0)
+    await expect(validateSession(other.sessionId, 'u2')).resolves.toBe(true)
+  })
+})
+
+describe('AuthTokenService — parseExpiresIn', () => {
+  it('convierte s, m, h y d a milisegundos', () => {
+    expect(parseExpiresIn('30s')).toBe(30_000)
+    expect(parseExpiresIn('15m')).toBe(900_000)
+    expect(parseExpiresIn('2h')).toBe(7_200_000)
+    expect(parseExpiresIn('7d')).toBe(604_800_000)
+  })
+
+  it('lanza error con formatos que ya no caen en silencio a 7 días', () => {
+    for (const value of ['', '7', 'd', '0d', '-1d', '1.5h', '2 days', '15min', '7D']) {
+      expect(() => parseExpiresIn(value)).toThrow()
+    }
   })
 })
 

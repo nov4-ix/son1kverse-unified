@@ -11,7 +11,12 @@ import { config } from '../config/index.js'
 import { ValidationError } from '../core/errors.js'
 import { sendEmail } from './EmailService.js'
 
-const DEFAULT_SESSION_MS = 7 * 24 * 60 * 60 * 1000
+const UNIT_MS = {
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+} as const
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
@@ -21,23 +26,14 @@ export function generateOpaqueToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
+// Mismo formato que valida env.ts (<número><s|m|h|d>). Un valor inválido ya no
+// cae en silencio a 7 días: falla, para que JWT y sesión nunca discrepen.
 export function parseExpiresIn(value: string): number {
-  const match = /^(\d+)\s*([smhd])$/.exec(value.trim())
-  if (match === null) return DEFAULT_SESSION_MS
-  const amount = Number(match[1])
-  const unit = match[2]
-  const factor = unit === 's'
-    ? 1_000
-    : unit === 'm'
-      ? 60_000
-      : unit === 'h'
-        ? 3_600_000
-        : 86_400_000
-  return amount * factor
-}
-
-export function sessionExpiresAt(): Date {
-  return new Date(Date.now() + parseExpiresIn(config.JWT_EXPIRES_IN))
+  const match = /^([1-9]\d*)([smhd])$/.exec(value.trim())
+  if (match === null) {
+    throw new Error(`JWT_EXPIRES_IN inválido: "${value}" (formato <número><s|m|h|d>)`)
+  }
+  return Number(match[1]) * UNIT_MS[match[2] as keyof typeof UNIT_MS]
 }
 
 // El identificador de sesión nunca se persiste en claro: solo su hash.
@@ -45,27 +41,41 @@ export function sessionTokenHash(sessionId: string): string {
   return hashToken(sessionId)
 }
 
-export async function createSession(userId: string): Promise<string> {
+export interface CreatedSession {
+  sessionId: string
+  expiresAt: Date
+  // TTL en segundos para firmar el JWT con la misma duración que la sesión.
+  expiresInSeconds: number
+}
+
+export async function createSession(userId: string): Promise<CreatedSession> {
   const sessionId = generateOpaqueToken()
+  const ttlMs = parseExpiresIn(config.JWT_EXPIRES_IN)
+  const expiresAt = new Date(Date.now() + ttlMs)
   await prisma.refreshToken.create({
-    data: {
-      token: sessionTokenHash(sessionId),
-      userId,
-      expiresAt: sessionExpiresAt(),
-    },
+    data: { token: sessionTokenHash(sessionId), userId, expiresAt },
   })
-  return sessionId
+  return { sessionId, expiresAt, expiresInSeconds: Math.floor(ttlMs / 1000) }
 }
 
 export async function revokeSession(sessionId: string): Promise<void> {
   await prisma.refreshToken.deleteMany({ where: { token: sessionTokenHash(sessionId) } })
 }
 
-export async function isSessionActive(sessionId: string): Promise<boolean> {
+// La sesión solo vale para el usuario al que pertenece: un jti válido de otro
+// usuario no pasa. La consulta de isActive del usuario se hace en el middleware.
+export async function validateSession(sessionId: string, userId: string): Promise<boolean> {
   const session = await prisma.refreshToken.findUnique({
     where: { token: sessionTokenHash(sessionId) },
   })
-  return session !== null && session.expiresAt.getTime() > Date.now()
+  return session !== null
+    && session.userId === userId
+    && session.expiresAt.getTime() > Date.now()
+}
+
+export async function revokeAllSessions(userId: string): Promise<number> {
+  const result = await prisma.refreshToken.deleteMany({ where: { userId } })
+  return result.count
 }
 
 function invalidTokenError(): ValidationError {
