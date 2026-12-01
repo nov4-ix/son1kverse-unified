@@ -40,7 +40,9 @@ export const ConfigSchema = z.object({
     .refine(v => !v.startsWith('CHANGE_THIS'), {
       message: 'JWT_SECRET sigue siendo el placeholder de .env.example — genera uno real: openssl rand -base64 64',
     }),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  JWT_EXPIRES_IN: z.string()
+    .regex(/^[1-9][0-9]*[smhd]$/, 'JWT_EXPIRES_IN debe tener formato <número><s|m|h|d>, por ejemplo 7d')
+    .default('7d'),
 
   // Verificación de correo y reset de contraseña.
   APP_BASE_URL: z.string().url().default('http://localhost:5173'),
