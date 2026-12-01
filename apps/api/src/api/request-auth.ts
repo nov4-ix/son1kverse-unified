@@ -12,3 +12,14 @@ export function getAuthUserId(request: FastifyRequest): string {
   if (typeof sub !== 'string' || sub === '') throw new UnauthorizedError()
   return sub
 }
+
+// El identificador de sesión viaja en el claim estándar `jti`. Mismo criterio que
+// getAuthUserId: si falta o no es texto, la request no está autenticada.
+export function getAuthSessionId(request: FastifyRequest): string {
+  const claims = request.user
+  if (typeof claims !== 'object' || claims === null) throw new UnauthorizedError()
+
+  const jti = (claims as Record<string, unknown>)['jti']
+  if (typeof jti !== 'string' || jti === '') throw new UnauthorizedError()
+  return jti
+}
