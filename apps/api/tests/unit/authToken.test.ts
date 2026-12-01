@@ -108,13 +108,13 @@ const h = vi.hoisted(() => {
         authToken,
         refreshToken,
         user,
-        $queryRaw: async (): Promise<unknown[]> => {
+        $executeRaw: async (): Promise<number> => {
           const previous = lockTail
           let unlock!: () => void
           lockTail = new Promise<void>((resolve) => { unlock = resolve })
           await previous
           release = unlock
-          return []
+          return 0
         },
       }
       try {

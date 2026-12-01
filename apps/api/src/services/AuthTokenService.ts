@@ -118,7 +118,7 @@ export async function issueAuthToken(
   await prisma.$transaction(async (tx) => {
     // Lock por usuario+tipo: dos emisiones concurrentes no pueden dejar dos
     // tokens vigentes del mismo tipo. El lock se libera al cerrar la transacción.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('auth_token_issue'), hashtext(${lockKey}))`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('auth_token_issue'), hashtext(${lockKey}))`
 
     const now = new Date()
     await tx.authToken.updateMany({
