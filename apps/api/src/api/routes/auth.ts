@@ -3,8 +3,6 @@
 // Contraseñas: scrypt async + salt (node:crypto). Nunca se compara en texto plano.
 
 import type { FastifyInstance } from 'fastify'
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import { promisify } from 'node:util'
 import {
   generationLimitForTier,
   storageLimitForTier,
@@ -16,28 +14,8 @@ import { ValidationError } from '../../core/errors.js'
 import { prisma } from '../../storage/client.js'
 import { config } from '../../config/index.js'
 import { getAuthUserId } from '../request-auth.js'
-
-const KEY_LEN = 64
-const scryptAsync = promisify(scrypt) as (
-  password: string,
-  salt: string,
-  keylen: number,
-) => Promise<Buffer>
-
-async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16).toString('hex')
-  const hash = (await scryptAsync(password, salt, KEY_LEN)).toString('hex')
-  return `${salt}:${hash}`
-}
-
-async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [salt, hash] = stored.split(':')
-  // Sin formato "salt:hash" no es una contraseña válida → nunca da match.
-  if (!salt || !hash || hash.length !== KEY_LEN * 2) return false
-  const candidate = await scryptAsync(password, salt, KEY_LEN)
-  const expected  = Buffer.from(hash, 'hex')
-  return candidate.length === expected.length && timingSafeEqual(candidate, expected)
-}
+import { hashPassword, verifyPassword } from '../../services/PasswordService.js'
+import { createSession } from '../../services/AuthTokenService.js'
 
 // Rate limit estricto: frena fuerza bruta y creación masiva de cuentas.
 const AUTH_RATE_LIMIT = {
@@ -46,6 +24,22 @@ const AUTH_RATE_LIMIT = {
     timeWindow: '1 minute',
   },
 } as const
+
+// Crea la sesión revocable y firma el JWT con su identificador (`jti`) y la misma
+// expiración (`exp`) que la sesión guardada en base de datos.
+async function issueSessionToken(
+  app: FastifyInstance,
+  user: { id: string; alias: string; email: string },
+): Promise<string> {
+  const { sessionId, expiresAt } = await createSession(user.id)
+  return app.jwt.sign({
+    sub: user.id,
+    alias: user.alias,
+    email: user.email,
+    jti: sessionId,
+    exp: Math.floor(expiresAt.getTime() / 1000),
+  })
+}
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   // POST /api/v1/auth/register — crea usuario y devuelve JWT
@@ -74,10 +68,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       },
     })
 
-    const token = app.jwt.sign(
-      { sub: user.id, alias: user.alias, email: user.email },
-      { expiresIn: config.JWT_EXPIRES_IN },
-    )
+    const token = await issueSessionToken(app, user)
 
     return reply.status(201).send(successResponse({
       token,
@@ -93,14 +84,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) throw new ValidationError(parsed.error.flatten())
 
     const user = await prisma.user.findUnique({ where: { email: parsed.data.email } })
-    if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    // Cuenta desactivada: mismo error que una contraseña incorrecta (sin enumeración).
+    if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash)) || !user.isActive) {
       throw new InvalidCredentialsError()
     }
 
-    const token = app.jwt.sign(
-      { sub: user.id, alias: user.alias, email: user.email },
-      { expiresIn: config.JWT_EXPIRES_IN },
-    )
+    const token = await issueSessionToken(app, user)
 
     return reply.status(200).send(successResponse({
       token,

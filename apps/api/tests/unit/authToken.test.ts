@@ -260,13 +260,12 @@ describe('AuthTokenService — tokens de un solo uso', () => {
 
 describe('AuthTokenService — sesiones revocables', () => {
   it('guarda solo el hash del identificador y devuelve su vigencia', async () => {
-    const { sessionId, expiresAt, expiresInSeconds } = await createSession('u1')
+    const { sessionId, expiresAt } = await createSession('u1')
 
     expect(h.sessions).toHaveLength(1)
     expect(h.sessions[0]!.token).toBe(hashToken(sessionId))
     expect(h.sessions[0]!.token).not.toBe(sessionId)
     expect(h.sessions[0]!.expiresAt).toEqual(expiresAt)
-    expect(expiresInSeconds).toBe(7 * 24 * 60 * 60)
     await expect(validateSession(sessionId, 'u1')).resolves.toBe(true)
   })
 

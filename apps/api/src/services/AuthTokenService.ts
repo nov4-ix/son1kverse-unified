@@ -44,8 +44,6 @@ export function sessionTokenHash(sessionId: string): string {
 export interface CreatedSession {
   sessionId: string
   expiresAt: Date
-  // TTL en segundos para firmar el JWT con la misma duración que la sesión.
-  expiresInSeconds: number
 }
 
 export async function createSession(userId: string): Promise<CreatedSession> {
@@ -55,7 +53,7 @@ export async function createSession(userId: string): Promise<CreatedSession> {
   await prisma.refreshToken.create({
     data: { token: sessionTokenHash(sessionId), userId, expiresAt },
   })
-  return { sessionId, expiresAt, expiresInSeconds: Math.floor(ttlMs / 1000) }
+  return { sessionId, expiresAt }
 }
 
 export async function revokeSession(sessionId: string): Promise<void> {
