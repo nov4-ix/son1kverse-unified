@@ -31,11 +31,15 @@ model User {
   stripeCustomerId      String?          @unique
   stripeSubscriptionId  String?          @unique
 
-  generationsUsedThisMonth Int       @default(0)
-  generationsLimit         Int       @default(3)
-  generationsResetAt       DateTime?
-  storageUsedBytes         BigInt    @default(0)
-  storageLimit             BigInt    @default(1073741824)
+  generationsUsedThisMonth     Int       @default(0)
+  generationsLimit             Int       @default(3)
+  generationsResetAt           DateTime?
+  // Cuota FREE independiente de separación de stems (1 por mes calendario UTC).
+  // STARTER/PRO usan generationsUsedThisMonth; ENTERPRISE no hereda PRO.
+  stemSeparationsUsedThisMonth Int       @default(0)
+  stemSeparationsResetAt       DateTime?
+  storageUsedBytes             BigInt    @default(0)
+  storageLimit                 BigInt    @default(1073741824)
 
   isEmailVerified Boolean   @default(false)
   isActive        Boolean   @default(true)
@@ -44,6 +48,7 @@ model User {
   tracks        Track[]
   projects      Project[]
   generations   Generation[]
+  stemJobs      StemJob[]
   refreshTokens RefreshToken[]
   alvaeAccount  AlvaeAccount?
 
@@ -261,9 +266,12 @@ model Generation {
   trackId String? @unique
   track   Track?  @relation(fields: [trackId], references: [id])
 
+  stemJobs StemJob[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([id, userId])
   @@index([userId])
   @@index([status])
   @@index([createdAt(sort: Desc)])
@@ -276,6 +284,118 @@ enum GenerationStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+// ─── STEM SEPARATION (Demucs) ────────────────────────────────────────────────
+// Subsistema independiente de generación: no usa EngineName ni ACE-Step.
+// Un StemJob referencia una Generation COMPLETED del mismo usuario. Solo pasa a
+// COMPLETED cuando TODOS sus StemAsset están persistidos y verificados en R2.
+
+enum StemJobStatus {
+  QUEUED
+  PROCESSING
+  PERSISTING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum StemModel {
+  HTDEMUCS
+  HTDEMUCS_6S
+}
+
+enum StemName {
+  VOCALS
+  DRUMS
+  BASS
+  OTHER
+  GUITAR
+  PIANO
+}
+
+enum StemFormat {
+  WAV
+  MP3
+}
+
+enum StemQuotaKind {
+  FREE_STEM
+  GENERAL
+}
+
+model StemJob {
+  id String @id @default(cuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  sourceGenerationId String
+  // FK compuesta: la generación fuente debe pertenecer al mismo userId. Requiere
+  // Generation(id, userId), que se declara abajo y se crea en la migración.
+  sourceGeneration   Generation @relation(fields: [sourceGenerationId, userId], references: [id, userId], onDelete: Cascade)
+
+  status         StemJobStatus @default(QUEUED)
+  model          StemModel
+  requestedStems StemName[]
+  outputFormat   StemFormat    @default(WAV)
+
+  // ID del job en el worker Demucs (independiente de Music Lab/ACE-Step).
+  externalJobId  String? @unique
+  // Clave de idempotencia enviada por el cliente; única por usuario.
+  idempotencyKey String?
+
+  // Snapshot de cuota: el tier puede cambiar después de aceptar el job.
+  quotaKind       StemQuotaKind
+  tierAtRequest   SubscriptionTier
+  quotaReservedAt DateTime?
+  quotaConsumedAt DateTime?
+  quotaRefundedAt DateTime?
+
+  // Clave R2 del audio fuente, si ya estaba archivado al crear el job.
+  sourceAudioKey String?
+
+  errorCode    String?
+  errorMessage String? @db.Text
+
+  processingStartedAt   DateTime?
+  processingCompletedAt DateTime?
+  processingTimeMs      Int?
+  persistedAt           DateTime?
+
+  assets StemAsset[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, status])
+  @@index([sourceGenerationId])
+  @@index([status])
+}
+
+model StemAsset {
+  id String @id @default(cuid())
+
+  stemJobId String
+  stemJob   StemJob @relation(fields: [stemJobId], references: [id], onDelete: Cascade)
+
+  stem   StemName
+  format StemFormat
+
+  bucket         String
+  key            String
+  sizeBytes      BigInt
+  contentType    String
+  checksumSha256 String?
+  etag           String?
+  verifiedAt     DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([stemJobId, stem, format])
+  @@index([bucket, key])
 }
 
 // ─── TRACKS & PROJECTS ───────────────────────────────────────────────────────
