@@ -99,4 +99,15 @@ describe('assertActiveSession', () => {
     expect(error).not.toBeInstanceOf(UnauthorizedError)
     expect((error as Error).message).toBe('db caída')
   })
+
+  it('propaga un fallo de infraestructura de validateSession sin convertirlo en 401', async () => {
+    h.validateSession.mockRejectedValue(new Error('db caída al validar sesión'))
+
+    const error = await assertActiveSession(requestWith({ sub: 'u1', jti: 's1' }))
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(UnauthorizedError)
+    expect((error as Error).message).toBe('db caída al validar sesión')
+  })
 })

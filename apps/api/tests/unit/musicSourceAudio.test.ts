@@ -94,6 +94,7 @@ vi.mock('../../src/storage/client.js', () => ({
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     user: { findUnique: mocks.userFindUnique },
+    refreshToken: { findUnique: vi.fn(async () => null) },
   },
 }))
 
@@ -145,6 +146,7 @@ vi.mock('../../src/storage/r2.js', () => ({
 
 import { errorHandlerPlugin } from '../../src/api/plugins/error-handler.js'
 import { musicRoutes } from '../../src/api/routes/music.js'
+import { signSession } from '../helpers/authSession.js'
 
 async function createTestApp() {
   const app = Fastify()
@@ -192,7 +194,7 @@ function sourceJob(id: string) {
 }
 
 function tokenFor(app: Awaited<ReturnType<typeof createTestApp>>, userId: string) {
-  return app.jwt.sign({ sub: userId, alias: 'tester', email: 'tester@example.com' })
+  return signSession(app, userId, { alias: 'tester', email: 'tester@example.com' })
 }
 
 beforeEach(() => {

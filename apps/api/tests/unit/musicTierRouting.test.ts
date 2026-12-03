@@ -136,11 +136,13 @@ vi.mock('../../src/storage/client.js', () => ({
       ]
     }),
     $executeRaw: vi.fn(async () => 1),
+    refreshToken: { findUnique: vi.fn(async () => null) },
   },
 }))
 
 import { errorHandlerPlugin } from '../../src/api/plugins/error-handler.js'
 import { musicRoutes } from '../../src/api/routes/music.js'
+import { signSession } from '../helpers/authSession.js'
 
 async function createTestApp() {
   const app = Fastify()
@@ -221,7 +223,7 @@ describe('Enrutamiento y validación por tier en /api/v1/music', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const app = await createTestApp()
-    const token = app.jwt.sign({ sub: 'user_free', alias: 'free', email: 'free@test.local' })
+    const token = signSession(app, 'user_free', { alias: 'free', email: 'free@test.local' })
 
     const res = await app.inject({
       method: 'POST',
@@ -249,7 +251,7 @@ describe('Enrutamiento y validación por tier en /api/v1/music', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const app = await createTestApp()
-    const token = app.jwt.sign({ sub: 'user_free', alias: 'free', email: 'free@test.local' })
+    const token = signSession(app, 'user_free', { alias: 'free', email: 'free@test.local' })
 
     const res = await app.inject({
       method: 'POST',
@@ -316,7 +318,7 @@ describe('Enrutamiento y validación por tier en /api/v1/music', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const app = await createTestApp()
-    const token = app.jwt.sign({ sub: 'user_pro', alias: 'pro', email: 'pro@test.local' })
+    const token = signSession(app, 'user_pro', { alias: 'pro', email: 'pro@test.local' })
 
     const postRes = await app.inject({
       method: 'POST',
@@ -360,7 +362,7 @@ describe('Enrutamiento y validación por tier en /api/v1/music', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const app = await createTestApp()
-    const token = app.jwt.sign({ sub: 'user_starter', alias: 'starter', email: 'starter@test.local' })
+    const token = signSession(app, 'user_starter', { alias: 'starter', email: 'starter@test.local' })
 
     const res = await app.inject({
       method: 'POST',

@@ -13,9 +13,9 @@ import { InvalidCredentialsError, UserAlreadyExistsError } from '../../core/erro
 import { ValidationError } from '../../core/errors.js'
 import { prisma } from '../../storage/client.js'
 import { config } from '../../config/index.js'
-import { getAuthUserId } from '../request-auth.js'
+import { getAuthSessionId, getAuthUserId } from '../request-auth.js'
 import { hashPassword, verifyPassword } from '../../services/PasswordService.js'
-import { createSession } from '../../services/AuthTokenService.js'
+import { createSession, revokeSession } from '../../services/AuthTokenService.js'
 
 // Rate limit estricto: frena fuerza bruta y creación masiva de cuentas.
 const AUTH_RATE_LIMIT = {
@@ -97,6 +97,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       expiresIn: config.JWT_EXPIRES_IN,
       user: { id: user.id, email: user.email, alias: user.alias },
     }))
+  })
+
+  // POST /api/v1/auth/logout — revoca la sesión del jti. Idempotente: revocar
+  // una sesión que ya no existe (o repetir el logout) no es un error.
+  app.post('/auth/logout', async (req, reply) => {
+    await revokeSession(getAuthSessionId(req))
+    return reply.status(200).send(successResponse({ loggedOut: true }))
   })
 
   app.get('/auth/me', async (req, reply) => {

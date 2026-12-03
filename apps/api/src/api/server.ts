@@ -16,6 +16,7 @@ import { profileRoutes } from './routes/profile.js'
 import { memoryRoutes } from './routes/memory.js'
 import { musicRoutes } from './routes/music.js'
 import { sessionRoutes } from './routes/sessions.js'
+import { assertActiveSession } from './sessionGuard.js'
 
 const PUBLIC_API_PATHS = new Set([
   '/api/v1/auth/register',
@@ -23,6 +24,10 @@ const PUBLIC_API_PATHS = new Set([
   '/api/v1/music/health',
   '/api/v1/music/capabilities',
 ])
+
+// Rutas que exigen JWT firmado pero no una sesión vigente. Logout debe poder
+// repetirse con el mismo token (idempotente) aunque la sesión ya esté revocada.
+const AUTH_WITHOUT_SESSION_PATHS = new Set(['/api/v1/auth/logout'])
 
 function corsOrigins(): string[] {
   return config.CORS_ORIGINS
@@ -156,6 +161,14 @@ export async function buildServer() {
           'Bearer JWT requerido. Inicia sesión en POST /api/v1/auth/login.',
         ),
       )
+    }
+
+    // El JWT firmado no basta: el jti debe existir como sesión vigente del mismo
+    // usuario y la cuenta debe seguir activa. Los fallos de infraestructura se
+    // propagan al error handler (500), nunca se disfrazan de 401. Logout es la
+    // excepción: solo valida la firma/exp, para poder revocar de forma idempotente.
+    if (!AUTH_WITHOUT_SESSION_PATHS.has(path)) {
+      await assertActiveSession(request)
     }
   })
 

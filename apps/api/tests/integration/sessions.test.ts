@@ -14,11 +14,18 @@ const prismaMock = {
     findUnique: vi.fn(),
     update: vi.fn(),
   },
+  user: {
+    findUnique: vi.fn(),
+  },
+  refreshToken: {
+    findUnique: vi.fn(),
+  },
 }
 
 vi.mock('../../src/storage/client.js', () => ({ prisma: prismaMock }))
 
 const { buildServer } = await import('../../src/api/server.js')
+const { mockActiveSession, signSession } = await import('../helpers/authSession.js')
 
 const now = new Date('2026-01-01T00:00:00.000Z')
 
@@ -40,8 +47,9 @@ describe('sesiones con ownership', () => {
     vi.clearAllMocks()
     app = await buildServer()
     await app.ready()
-    token = app.jwt.sign({ sub: 'user-1' })
+    token = signSession(app, 'user-1')
 
+    mockActiveSession(prismaMock, { userId: 'user-1' })
     prismaMock.artistProfile.findUnique.mockResolvedValue({ userId: 'user-1' })
     prismaMock.session.create.mockResolvedValue({
       ...activeSession,

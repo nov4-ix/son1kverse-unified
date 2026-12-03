@@ -13,6 +13,9 @@ const prismaMock = {
   user: {
     findUnique: vi.fn(),
   },
+  refreshToken: {
+    findUnique: vi.fn(),
+  },
 }
 
 const musicLabMock = {
@@ -37,6 +40,7 @@ vi.mock('../../src/clients/musicLab.js', async (importOriginal) => {
 
 const { buildServer } = await import('../../src/api/server.js')
 const { syncGeneration } = await import('../../src/api/routes/music.js')
+const { mockActiveSession, signSession } = await import('../helpers/authSession.js')
 
 const job = {
   job_id: 'job-1',
@@ -58,16 +62,16 @@ describe('auth global y cuota de música', () => {
     vi.clearAllMocks()
     app = await buildServer()
     await app.ready()
-    token = app.jwt.sign({ sub: 'user-1' })
+    token = signSession(app, 'user-1')
 
+    mockActiveSession(prismaMock, {
+      userId: 'user-1',
+      user: { subscriptionTier: 'FREE', role: 'USER' },
+    })
     prismaMock.$queryRaw.mockResolvedValue([
       { generationsUsedThisMonth: 1, generationsLimit: 3, isAdmin: false },
     ])
     prismaMock.$executeRaw.mockResolvedValue(1)
-    prismaMock.user.findUnique.mockResolvedValue({
-      subscriptionTier: 'FREE',
-      role: 'USER',
-    })
     prismaMock.generation.create.mockResolvedValue({ id: 'gen-1' })
     prismaMock.generation.findUnique.mockResolvedValue({
       id: 'gen-1',

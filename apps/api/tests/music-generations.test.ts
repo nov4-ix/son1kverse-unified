@@ -35,7 +35,7 @@ const state = vi.hoisted(() => {
   }
 })
 
-const { findManyMock, countMock } = vi.hoisted(() => {
+const { findManyMock, countMock, userFindUnique, refreshTokenFindUnique } = vi.hoisted(() => {
 const findManyMock = vi.fn(async (args?: {
   where?: { userId?: string }
   take?: number
@@ -59,7 +59,10 @@ const countMock = vi.fn(async (args?: { where?: { userId?: string } }) => {
   return state.generations.filter((row) => (userId === undefined ? true : row.userId === userId)).length
 })
 
-  return { findManyMock, countMock }
+  const userFindUnique = vi.fn()
+  const refreshTokenFindUnique = vi.fn()
+
+  return { findManyMock, countMock, userFindUnique, refreshTokenFindUnique }
 })
 
 vi.mock('../src/storage/client.js', () => ({
@@ -73,7 +76,10 @@ vi.mock('../src/storage/client.js', () => ({
       updateMany: vi.fn(),
     },
     user: {
-      findUnique: vi.fn(),
+      findUnique: userFindUnique,
+    },
+    refreshToken: {
+      findUnique: refreshTokenFindUnique,
     },
   },
   connectDB: vi.fn(),
@@ -114,6 +120,7 @@ vi.mock('../src/clients/musicLab.js', () => {
 })
 
 import { buildServer } from '../src/api/server.js'
+import { mockActiveSession, signSession } from './helpers/authSession.js'
 
 function makeGeneration(overrides: Partial<StoredGeneration> & { id: string; userId: string }): StoredGeneration {
   return {
@@ -136,6 +143,12 @@ describe('GET /api/v1/music/generations', () => {
     state.generations = []
     findManyMock.mockClear()
     countMock.mockClear()
+    userFindUnique.mockReset()
+    refreshTokenFindUnique.mockReset()
+    mockActiveSession(
+      { user: { findUnique: userFindUnique }, refreshToken: { findUnique: refreshTokenFindUnique } },
+      { userId: 'user-a' },
+    )
   })
 
   it('exige JWT válido', async () => {
@@ -191,7 +204,7 @@ describe('GET /api/v1/music/generations', () => {
 
     const app = await buildServer()
     try {
-      const tokenA = app.jwt.sign({ sub: 'user-a', alias: 'alice', email: 'a@example.com' })
+      const tokenA = signSession(app, 'user-a', { alias: 'alice', email: 'a@example.com' })
       const res = await app.inject({
         method: 'GET',
         url: '/api/v1/music/generations?userId=user-b',
@@ -255,7 +268,7 @@ describe('GET /api/v1/music/generations', () => {
 
     const app = await buildServer()
     try {
-      const tokenA = app.jwt.sign({ sub: 'user-a', alias: 'alice', email: 'a@example.com' })
+      const tokenA = signSession(app, 'user-a', { alias: 'alice', email: 'a@example.com' })
 
       const page1 = await app.inject({
         method: 'GET',
