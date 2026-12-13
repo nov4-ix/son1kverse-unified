@@ -3,12 +3,41 @@ import { useMemo, useState } from 'react'
 import { useStudio } from '../context/StudioContext'
 import { AuthedAudio } from '../components/AuthedAudio'
 import { orchestrateAandR } from '../lib/pixelAandR'
+import { useGlobalPlayer } from '../player'
+import { trackFromMaster } from '../player/playerModel'
+import { PauseIcon, PlayIcon } from '../player/icons'
 
 export function GeneratorView() {
-  const { knobs, setKnob, generate, busy, error, lastAudioUrl, jobStatus, releases } = useStudio()
+  const {
+    knobs,
+    setKnob,
+    generate,
+    busy,
+    error,
+    lastAudioUrl,
+    lastAudioPath,
+    lastGenerationId,
+    lastJobId,
+    masterBpm,
+    jobStatus,
+    releases,
+  } = useStudio()
+  const { playTrack, current: playerTrack, isPlaying: playerIsPlaying } = useGlobalPlayer()
   const [prompt, setPrompt] = useState('Nocturno industrial con voz quebrada y bajo de hormigón')
   const [lyrics, setLyrics] = useState('')
   const dir = useMemo(() => orchestrateAandR(prompt, lyrics, knobs, releases.length), [prompt, lyrics, knobs, releases.length])
+  const masterTrack = useMemo(
+    () => lastAudioUrl !== null
+      ? trackFromMaster({
+          jobId: lastJobId,
+          generationId: lastGenerationId,
+          audioUrl: lastAudioUrl,
+          bpm: masterBpm,
+          sourcePath: lastAudioPath,
+        })
+      : null,
+    [lastAudioPath, lastAudioUrl, lastGenerationId, lastJobId, masterBpm],
+  )
   const min = Math.floor(dir.duration_s / 60)
   const sec = String(dir.duration_s % 60).padStart(2, '0')
 
@@ -38,6 +67,16 @@ export function GeneratorView() {
           <div className="border border-alvae-gold/30 bg-alvae-bg/80 p-4 space-y-2">
             <p className="font-terminal text-[10px] uppercase tracking-[0.22em] text-alvae-gold">Master listo // {min}:{sec}</p>
             <AuthedAudio src={lastAudioUrl} className="w-full" />
+            {masterTrack !== null && (
+              <button
+                type="button"
+                onClick={() => playTrack(masterTrack)}
+                className="flex items-center gap-2 border border-alvae-terminal/35 bg-alvae-terminal/10 px-3 py-2 font-terminal text-[10px] uppercase tracking-[0.2em] text-alvae-terminal transition hover:bg-alvae-terminal/15 active:bg-alvae-terminal/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-alvae-terminal"
+              >
+                {playerTrack?.id === masterTrack.id && playerIsPlaying ? <PauseIcon className="h-3.5 w-3.5" /> : <PlayIcon className="h-3.5 w-3.5" />}
+                {playerTrack?.id === masterTrack.id && playerIsPlaying ? 'Pausar en reproductor global' : 'Abrir en reproductor global'}
+              </button>
+            )}
           </div>
         )}
       </div>

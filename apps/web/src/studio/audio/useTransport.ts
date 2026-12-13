@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { AudioEngine } from './audioEngine'
 import { clampBpm } from '../lib/tempo'
+import { releaseAudioFocus, requestAudioFocus, subscribeAudioFocus } from '../../player/audioFocus'
+
+const STUDIO_AUDIO_OWNER = 'ghost-studio-daw'
 
 export type StudioTransport = {
   isPlaying: boolean
@@ -54,6 +57,7 @@ export function useTransport(engine: AudioEngine, buffer: AudioBuffer | null, in
     setDuration(engine.getDuration())
     setIsPlaying(false)
     if (buffer === null) engine.stop()
+    releaseAudioFocus(STUDIO_AUDIO_OWNER)
     notify(0)
   }, [buffer, engine, notify])
 
@@ -66,6 +70,7 @@ export function useTransport(engine: AudioEngine, buffer: AudioBuffer | null, in
       listenersRef.current.forEach((listener) => listener(seconds))
       if (!engine.getIsPlaying()) {
         setIsPlaying(false)
+        releaseAudioFocus(STUDIO_AUDIO_OWNER)
         return
       }
       frame = requestAnimationFrame(tick)
@@ -75,29 +80,45 @@ export function useTransport(engine: AudioEngine, buffer: AudioBuffer | null, in
   }, [engine, isPlaying])
 
   useEffect(
+    () => subscribeAudioFocus((owner) => {
+      if (owner === STUDIO_AUDIO_OWNER || !engine.getIsPlaying()) return
+      engine.stop()
+      setIsPlaying(false)
+      notify(engine.getPosition())
+      releaseAudioFocus(STUDIO_AUDIO_OWNER)
+    }),
+    [engine, notify],
+  )
+
+  useEffect(
     () => () => {
       listenersRef.current.clear()
+      releaseAudioFocus(STUDIO_AUDIO_OWNER)
     },
     [],
   )
 
   const play = useCallback(async () => {
+    requestAudioFocus(STUDIO_AUDIO_OWNER)
     try {
       await engine.play()
     } catch {
       // El motor se descartó o cambió de buffer durante resume; no hay reproducción.
       setIsPlaying(false)
+      releaseAudioFocus(STUDIO_AUDIO_OWNER)
       notify(engine.getPosition())
       return
     }
     const playing = engine.getIsPlaying()
     setIsPlaying(playing)
+    if (!playing) releaseAudioFocus(STUDIO_AUDIO_OWNER)
     notify(engine.getPosition())
   }, [engine, notify])
 
   const stop = useCallback(() => {
     engine.stop()
     setIsPlaying(false)
+    releaseAudioFocus(STUDIO_AUDIO_OWNER)
     notify(engine.getPosition())
   }, [engine, notify])
 

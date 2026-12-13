@@ -3,6 +3,8 @@ import { PixelNerve } from './components/PixelNerve'
 import { AuthProvider } from './context/AuthContext'
 import { StudioProvider } from './context/StudioContext'
 import { SystemModeProvider, useSystemMode } from './context/SystemModeContext'
+import { GlobalPlayer } from './player/GlobalPlayer'
+import { GlobalPlayerProvider } from './player/GlobalPlayerProvider'
 import { AlvaeConsole } from './views/AlvaeConsole'
 import { XentrixLanding } from './views/XentrixLanding'
 
@@ -22,7 +24,10 @@ export function App() {
     <SystemModeProvider>
       <AuthProvider>
         <StudioProvider>
-          <Shell />
+          <GlobalPlayerProvider>
+            <Shell />
+            <GlobalPlayer />
+          </GlobalPlayerProvider>
         </StudioProvider>
       </AuthProvider>
     </SystemModeProvider>

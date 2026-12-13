@@ -7,6 +7,9 @@ import { useStudio } from '../context/StudioContext'
 import { useSystemMode } from '../context/SystemModeContext'
 import { orchestrateAandR } from '../lib/pixelAandR'
 import type { QualityPreset } from '../lib/api'
+import { useGlobalPlayer } from '../player'
+import { trackFromGeneration, trackFromMaster, type PlayerTrack } from '../player/playerModel'
+import { PauseIcon, PlayIcon } from '../player/icons'
 
 const PLANS = SUBSCRIPTION_PLANS
 const PAID_TIERS = new Set(['STARTER', 'PRO', 'ENTERPRISE'])
@@ -14,7 +17,26 @@ const PAID_TIERS = new Set(['STARTER', 'PRO', 'ENTERPRISE'])
 export function ClassicHubView() {
   const { user, logout } = useAuth()
   const { displayedProtocol, beginHold, endHold } = useSystemMode()
-  const { knobs, setKnob, generate, busy, error, lastAudioUrl, jobStatus, releases, generations, generationsLoading, refreshGenerations, setView, pixelSignal } = useStudio()
+  const {
+    knobs,
+    setKnob,
+    generate,
+    busy,
+    error,
+    lastAudioUrl,
+    lastAudioPath,
+    lastGenerationId,
+    lastJobId,
+    masterBpm,
+    jobStatus,
+    releases,
+    generations,
+    generationsLoading,
+    refreshGenerations,
+    setView,
+    pixelSignal,
+  } = useStudio()
+  const { playTrack, current: playerTrack, isPlaying: playerIsPlaying } = useGlobalPlayer()
   const [prompt, setPrompt] = useState('')
   const [styleHint, setStyleHint] = useState('')
   const [isInstrumental, setIsInstrumental] = useState(false)
@@ -49,6 +71,22 @@ export function ClassicHubView() {
   const dir = useMemo(() => orchestrateAandR(composed, isInstrumental ? '' : prompt, knobs, releases.length), [composed, isInstrumental, prompt, knobs, releases.length])
   const min = Math.floor(dir.duration_s / 60)
   const sec = String(dir.duration_s % 60).padStart(2, '0')
+  const playableTracks = useMemo(
+    () => generations.map((item) => trackFromGeneration(item)).filter((track): track is PlayerTrack => track !== null),
+    [generations],
+  )
+  const masterTrack = useMemo(
+    () => lastAudioUrl !== null
+      ? trackFromMaster({
+          jobId: lastJobId,
+          generationId: lastGenerationId,
+          audioUrl: lastAudioUrl,
+          bpm: masterBpm,
+          sourcePath: lastAudioPath,
+        })
+      : null,
+    [lastAudioPath, lastAudioUrl, lastGenerationId, lastJobId, masterBpm],
+  )
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-zinc-100 pb-28">
@@ -124,6 +162,16 @@ export function ClassicHubView() {
             </div>
             <button type="button" disabled={busy} onClick={() => void generate({ prompt: composed, lyrics: isInstrumental ? '' : prompt, qualityPreset: selectedPreset })} className="w-full rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 py-4 font-bold text-sm text-zinc-950 disabled:opacity-40">{busy ? 'Sintetizando (' + jobStatus + ')...' : '✦ Generar Canción'}</button>
             {error && <p className="text-center font-mono text-xs text-red-400">{error}</p>}
+            {masterTrack !== null && (
+              <button
+                type="button"
+                onClick={() => playTrack(masterTrack)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#40FDAE]/35 bg-[#40FDAE]/10 px-4 py-3 font-mono text-xs uppercase tracking-[0.18em] text-[#40FDAE] transition-colors hover:bg-[#40FDAE]/15 active:bg-[#40FDAE]/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#40FDAE]"
+              >
+                {playerTrack?.id === masterTrack.id && playerIsPlaying ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
+                {playerTrack?.id === masterTrack.id && playerIsPlaying ? 'Pausar master' : 'Escuchar master en el reproductor global'}
+              </button>
+            )}
           </div>
         </section>
         <section id="archivo" className="space-y-6">
@@ -146,6 +194,8 @@ export function ClassicHubView() {
             <div className="grid gap-4">
               {generations.map((item) => {
                 const presetLabel = item.qualityPreset === 'xl_turbo' ? 'XL Turbo' : '1.5 Turbo'
+                const track = trackFromGeneration(item)
+                const active = track !== null && playerTrack?.id === track.id
                 const metaParts = [
                   item.bpm ? `${item.bpm} BPM` : null,
                   item.musicalKey ?? null,
@@ -153,13 +203,31 @@ export function ClassicHubView() {
                   item.modelVersion ?? null,
                 ].filter(Boolean)
                 return (
-                  <div key={item.id} className="rounded-xl border border-white/10 bg-[#121722] p-5 space-y-3">
+                  <div
+                    key={item.id}
+                    className={`rounded-xl border p-5 space-y-3 transition-colors ${
+                      active ? 'border-[#40FDAE]/40 bg-[#121722]' : 'border-white/10 bg-[#121722]'
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-mono text-[11px]">
                         <span className="rounded bg-[#D4A359]/15 px-2 py-0.5 text-[#D4A359]">{presetLabel}</span>
                         <span className="rounded bg-white/10 px-2 py-0.5 uppercase text-zinc-200">{item.status}</span>
+                        {active && <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#40FDAE]">En reproductor</span>}
                       </div>
-                      <span className="font-mono text-[11px] text-zinc-500">{new Date(item.createdAt).toLocaleString()}</span>
+                      <div className="flex items-center gap-2">
+                        {track !== null && (
+                          <button
+                            type="button"
+                            onClick={() => playTrack(track, playableTracks)}
+                            aria-label={active && playerIsPlaying ? `Pausar ${track.title}` : `Reproducir ${track.title}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#40FDAE]/35 bg-[#40FDAE]/10 text-[#40FDAE] transition-colors hover:bg-[#40FDAE]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#40FDAE]"
+                          >
+                            {active && playerIsPlaying ? <PauseIcon className="h-3.5 w-3.5" /> : <PlayIcon className="h-3.5 w-3.5" />}
+                          </button>
+                        )}
+                        <span className="font-mono text-[11px] text-zinc-500">{new Date(item.createdAt).toLocaleString()}</span>
+                      </div>
                     </div>
                     <p className="text-sm text-zinc-100">{item.prompt}</p>
                     {metaParts.length > 0 && <p className="font-mono text-[11px] text-zinc-400">{metaParts.join(' · ')}</p>}
@@ -202,11 +270,6 @@ export function ClassicHubView() {
         </section>
         <footer className="border-t border-white/10 pt-8 text-center space-y-2"><div className="font-bold text-white">Son1kvers3</div><div className="font-mono text-xs text-[#D4A359]">Lo imperfecto también es sagrado</div></footer>
       </main>
-      {lastAudioUrl && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#D4A359]/40 bg-[#0B0E14]/95 px-6 py-3 backdrop-blur">
-          <div className="mx-auto flex max-w-5xl items-center gap-4"><span className="font-mono text-xs text-[#D4A359]">MASTER ({min}:{sec})</span><AuthedAudio src={lastAudioUrl} className="h-9 flex-1" /></div>
-        </div>
-      )}
     </div>
   )
 }

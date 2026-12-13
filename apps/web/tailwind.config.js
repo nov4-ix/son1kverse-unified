@@ -25,6 +25,18 @@ export default {
           ink: '#E7E5E4',
           muted: '#8A8478',
         },
+        player: {
+          bg: '#171925',
+          surface: '#1D2030',
+          raised: '#232739',
+          line: '#2E3247',
+          text: '#ECEAF6',
+          muted: '#8E8AA6',
+          green: '#40FDAE',
+          purple: '#B858FE',
+          teal: '#15A4A2',
+          danger: '#FF6B78',
+        },
       },
       fontFamily: {
         clinical: ['Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'],

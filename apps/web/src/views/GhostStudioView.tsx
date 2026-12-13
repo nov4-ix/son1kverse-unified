@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { isStemsResult } from '../lib/api'
 import { stemUrl, useStudio } from '../context/StudioContext'
 import { AuthedAudio } from '../components/AuthedAudio'
 import { useAuthorizedAudio } from '../lib/useAuthorizedAudio'
+import { useGlobalPlayer } from '../player'
+import { trackFromMaster } from '../player/playerModel'
+import { PauseIcon, PlayIcon } from '../player/icons'
 
 function drawWaveform(
   canvas: HTMLCanvasElement,
@@ -48,7 +51,9 @@ export function GhostStudioView() {
   const {
     lastAudioUrl,
     lastJobId,
+    lastGenerationId,
     lastAudioPath,
+    masterBpm,
     job,
     busy,
     error,
@@ -57,6 +62,19 @@ export function GhostStudioView() {
     splitStems,
     capabilities,
   } = useStudio()
+  const { playTrack, current: playerTrack, isPlaying: playerIsPlaying } = useGlobalPlayer()
+  const masterTrack = useMemo(
+    () => lastAudioUrl !== null
+      ? trackFromMaster({
+          jobId: lastJobId,
+          generationId: lastGenerationId,
+          audioUrl: lastAudioUrl,
+          bpm: masterBpm,
+          sourcePath: lastAudioPath,
+        })
+      : null,
+    [lastAudioPath, lastAudioUrl, lastGenerationId, lastJobId, masterBpm],
+  )
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const { buffer } = useAuthorizedAudio(lastAudioUrl)
   const [peaks, setPeaks] = useState<Float32Array>(new Float32Array(0))
@@ -116,6 +134,16 @@ export function GhostStudioView() {
         <canvas ref={canvasRef} width={720} height={160} className="h-40 w-full" />
         {lastAudioUrl !== null && (
           <AuthedAudio className="mt-4 w-full" src={lastAudioUrl} />
+        )}
+        {masterTrack !== null && (
+          <button
+            type="button"
+            onClick={() => playTrack(masterTrack)}
+            className="mt-3 inline-flex items-center gap-2 border border-alvae-terminal/35 bg-alvae-terminal/10 px-3 py-2 font-terminal text-[10px] uppercase tracking-[0.2em] text-alvae-terminal transition hover:bg-alvae-terminal/15 active:bg-alvae-terminal/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-alvae-terminal"
+          >
+            {playerTrack?.id === masterTrack.id && playerIsPlaying ? <PauseIcon className="h-3.5 w-3.5" /> : <PlayIcon className="h-3.5 w-3.5" />}
+            {playerTrack?.id === masterTrack.id && playerIsPlaying ? 'Pausar en reproductor global' : 'Escuchar en reproductor global'}
+          </button>
         )}
         <p className="mt-3 font-terminal text-[10px] text-alvae-muted">
           Fuente: {lastAudioPath ?? 'sin audio. Genera primero en La Terminal.'}

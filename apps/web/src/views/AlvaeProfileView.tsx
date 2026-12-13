@@ -5,10 +5,14 @@ import { LoginForm } from '../components/LoginForm'
 import { AuthedAudio } from '../components/AuthedAudio'
 import { useAuth } from '../context/AuthContext'
 import { useStudio } from '../context/StudioContext'
+import { useGlobalPlayer } from '../player'
+import { trackFromRelease } from '../player/playerModel'
+import { PauseIcon, PlayIcon } from '../player/icons'
 
 export function AlvaeProfileView() {
   const { profile, user } = useAuth()
   const { lastJobId, lastAudioUrl, addRelease, releases } = useStudio()
+  const { playTrack, current: playerTrack, isPlaying: playerIsPlaying } = useGlobalPlayer()
   const [title, setTitle] = useState('Lanzamiento sin filtro')
   const [caption, setCaption] = useState('La Liga del No Silencio. Sector 7-Gris.')
 
@@ -83,13 +87,29 @@ export function AlvaeProfileView() {
           </p>
         </form>
         <ul className="space-y-3">
-          {releases.map((release) => (
-            <li key={release.id} className="border border-alvae-gold/20 p-4">
-              <p className="font-terminal text-sm text-alvae-gold">{release.title}</p>
-              <p className="mt-1 font-terminal text-xs text-alvae-muted">{release.caption}</p>
-              <AuthedAudio className="mt-3 w-full" src={release.audioUrl} />
-            </li>
-          ))}
+          {releases.map((release) => {
+            const track = trackFromRelease(release)
+            const active = playerTrack?.id === track.id && playerIsPlaying
+            return (
+              <li key={release.id} className="border border-alvae-gold/20 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-terminal text-sm text-alvae-gold">{release.title}</p>
+                    <p className="mt-1 font-terminal text-xs text-alvae-muted">{release.caption}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => playTrack(track, releases.map((item) => trackFromRelease(item)))}
+                    aria-label={`${active ? 'Pausar' : 'Reproducir'} ${release.title} en el reproductor global`}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-alvae-terminal/35 bg-alvae-terminal/10 text-alvae-terminal transition hover:bg-alvae-terminal/20 active:bg-alvae-terminal/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-alvae-terminal"
+                  >
+                    {active ? <PauseIcon className="h-3.5 w-3.5" /> : <PlayIcon className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <AuthedAudio className="mt-3 w-full" src={release.audioUrl} />
+              </li>
+            )
+          })}
         </ul>
         {lastAudioUrl !== null && releases.length === 0 && (
           <p className="font-terminal text-xs text-alvae-muted">Hay audio listo. Ponle título y lánzalo.</p>

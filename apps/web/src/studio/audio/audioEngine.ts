@@ -10,6 +10,8 @@ export class AudioEngine {
   private position = 0
   private playing = false
   private generation = 0
+  private volume = 1
+  private endListener: (() => void) | null = null
   private releaseDebug: (() => void) | null = null
 
   ensureContext(): AudioContext {
@@ -18,12 +20,18 @@ export class AudioEngine {
       if (import.meta.env.DEV) this.releaseDebug = studioDebug.registerAudioContext()
       this.gain = this.ctx.createGain()
       this.gain.connect(this.ctx.destination)
+      this.applyVolume()
     }
     return this.ctx
   }
 
   async decode(data: ArrayBuffer): Promise<AudioBuffer> {
     return this.ensureContext().decodeAudioData(data.slice(0))
+  }
+
+  primeContext(): void {
+    const ctx = this.ensureContext()
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
   }
 
   load(buffer: AudioBuffer | null): void {
@@ -82,9 +90,23 @@ export class AudioEngine {
     return this.ctx?.state ?? 'uninitialized'
   }
 
+  setVolume(value: number): void {
+    this.volume = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+    this.applyVolume()
+  }
+
+  getVolume(): number {
+    return this.volume
+  }
+
+  setOnEnded(listener: (() => void) | null): void {
+    this.endListener = listener
+  }
+
   dispose(): void {
     this.stop()
     this.source = null
+    this.endListener = null
     if (this.gain) {
       this.gain.disconnect()
       this.gain = null
@@ -103,6 +125,12 @@ export class AudioEngine {
     if (ctx) void ctx.close()
   }
 
+  private applyVolume(): void {
+    if (this.gain === null) return
+    const param = (this.gain as GainNode).gain
+    if (param !== undefined) param.value = this.volume
+  }
+
   private startSource(offset: number): void {
     if (!this.buffer) return
     const ctx = this.ensureContext()
@@ -117,6 +145,7 @@ export class AudioEngine {
       this.position = this.buffer?.duration ?? this.position
       this.startOffset = this.position
       this.startedAt = 0
+      this.endListener?.()
     }
     source.start(0, Math.min(offset, this.buffer.duration))
     this.source = source
